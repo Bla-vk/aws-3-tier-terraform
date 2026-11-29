@@ -1,345 +1,135 @@
-# AWS 3-Tier Architecture using Terraform
+# AWS 3-Tier Architecture with Terraform (eu-west-2)
 
-## 📌 Project Overview
+[![Terraform](https://img.shields.io/badge/IaC-Terraform-7B42BC)](https://www.terraform.io/)
+[![AWS](https://img.shields.io/badge/Cloud-AWS-FF9900)](https://aws.amazon.com/)
 
-This project demonstrates the design and provisioning of a **secure, scalable, and highly available 3-tier architecture on AWS using Terraform Infrastructure as Code (IaC)**.
+A highly available web stack on AWS, defined entirely in Terraform: an Application Load Balancer in public subnets in front of an Auto Scaling Group of Apache servers in private subnets, spread across two Availability Zones.
 
-The infrastructure was provisioned using Terraform instead of manually creating each AWS resource through the AWS Management Console.
+This is my own deployment of an open-source project, [Sighakolli-MohanSai/aws-3-tier-terraform](https://github.com/Sighakolli-MohanSai/aws-3-tier-terraform). I read every file, moved it to a different region, fixed what stopped it from running there, deployed it, tested it, and destroyed it. The changes are listed below.
 
-The project covers the complete Infrastructure-as-Code lifecycle:
-
-**Terraform Code → Plan → Apply → Verify → Destroy**
-
----
-
-## 🏗️ Architecture
-
-![AWS 3-Tier Architecture](architecture-diagram.png)
-
-The architecture is deployed in **AWS US East (Ohio) — `us-east-2`** across two Availability Zones.
-
-The three primary tiers are:
-
-* **Web Tier** — Application Load Balancer
-* **Application Tier** — EC2 + Auto Scaling
-* **Database Tier** — Amazon RDS
-
----
-
-## ☁️ AWS Services Used
-
-### Networking
-
-* Amazon VPC
-* Public Subnets
-* Private Subnets
-* Internet Gateway
-* NAT Gateway
-* Elastic IP
-* Route Tables
-* Route Table Associations
-
-### Web / Load Balancing
-
-* Application Load Balancer (ALB)
-* Target Group
-* HTTP Listener
-
-### Application
-
-* Amazon EC2
-* Launch Template
-* Auto Scaling Group
-* Apache Web Server
-
-### Database
-
-* Amazon RDS
-* RDS DB Subnet Group
-
-### Security
-
-* Application Load Balancer Security Group
-* Application/EC2 Security Group
-* Database/RDS Security Group
-
-### Monitoring
-
-* Amazon CloudWatch
-
-### Infrastructure as Code
-
-* Terraform
-
----
-
-## 🌐 Network Architecture
-
-The project uses a custom VPC with CIDR:
+## Architecture
 
 ```text
-10.0.0.0/22
+                    Internet
+                        |
+                Internet Gateway
+                        |
+        +---------------+---------------+
+        |   Public subnets (2 AZs)      |
+        |   Application Load Balancer   |
+        |   NAT Gateway (AZ a)          |
+        +---------------+---------------+
+                        | port 80
+        +---------------+---------------+
+        |   Private subnets (2 AZs)     |
+        |   Auto Scaling Group          |
+        |   2 to 4 x t3.micro (Apache)  |
+        +---------------+---------------+
+                        | port 3306
+                 Database security group
+                 (no database deployed, see Limits)
 ```
 
-The VPC is distributed across two Availability Zones:
+| Layer | Resources |
+|---|---|
+| Network | VPC `10.0.0.0/22`, 2 public and 2 private subnets in `eu-west-2a` and `eu-west-2b`, internet gateway, NAT gateway with Elastic IP, public and private route tables |
+| Web | Application Load Balancer, HTTP listener on port 80, target group with a health check on `/` |
+| Application | Launch template (Amazon Linux 2023, `t3.micro`, Apache installed by user data), Auto Scaling Group (min 2, desired 2, max 4), CPU target-tracking policy at 50% |
+| Security | Three security groups: ALB (80 and 443 from the internet), app (80 from the ALB only), database (3306 from the app only) |
+| Monitoring | CloudWatch alarm on ALB 5xx errors |
 
-```text
-us-east-2a
-us-east-2b
-```
+24 resources in total (confirmed by `terraform plan`).
 
-### Public Layer
+## What I changed from the original
 
-The public subnets contain the internet-facing Application Load Balancer.
+| Change | Why |
+|---|---|
+| Region `us-east-2` to `eu-west-2` in `provider.tf` and the AZs in `subnet.tf` | The rest of my AWS work is in London |
+| Hardcoded AMI replaced with an SSM parameter lookup for the latest Amazon Linux 2023 | AMI IDs are specific to a region and go out of date |
+| Added `outputs.tf` with `alb_dns_name` | The original gave no way to find the load balancer address without the console |
+| Ran `terraform fmt` | Tidied formatting in `cloudwatch.tf` |
+| Added `tfplan` to `.gitignore` | A saved plan file should not be committed |
 
-Internet traffic follows:
+## Run it
 
-```text
-Internet
-   ↓
-Internet Gateway
-   ↓
-Application Load Balancer
-```
-
-### Application Layer
-
-EC2 instances are deployed in private subnets through an Auto Scaling Group.
-
-The application traffic flows:
-
-```text
-ALB
- ↓
-Target Group
- ↓
-EC2 Instances
-```
-
-The EC2 instances run Apache, which is installed automatically using EC2 user data from the Terraform Launch Template.
-
-### Database Layer
-
-Amazon RDS is placed in the private database subnet architecture and is protected by a dedicated database Security Group.
-
-The application-to-database flow is:
-
-```text
-EC2
- ↓
-RDS
-```
-
-The database is not directly exposed to the internet.
-
----
-
-## 🔐 Security Design
-
-Separate Security Groups were created for each major tier.
-
-### ALB Security Group
-
-Allows HTTP traffic from the internet to the Application Load Balancer.
-
-### Application Security Group
-
-Allows application traffic from the ALB rather than exposing the EC2 instances directly to the internet.
-
-### Database Security Group
-
-Allows database connectivity from the application tier.
-
-This creates controlled communication between the different tiers.
-
----
-
-## ⚖️ High Availability & Scaling
-
-The Application Load Balancer and application infrastructure are distributed across two Availability Zones.
-
-The Auto Scaling Group was configured with:
-
-```text
-Minimum Capacity : 2
-Desired Capacity : 2
-Maximum Capacity : 4
-```
-
-This provides:
-
-* Multiple EC2 instances
-* Load distribution
-* Automatic instance replacement
-* Horizontal scaling capability
-* Multi-AZ application deployment
-
----
-
-## 📊 Monitoring
-
-Amazon CloudWatch was configured as part of the infrastructure to provide monitoring capabilities for the AWS environment.
-
----
-
-## 🛠️ Terraform Project Structure
-
-```text
-aws-3-tier-terraform/
-│
-├── README.md
-├── architecture-diagram.png
-│
-├── provider.tf
-├── vpc.tf
-├── subnet.tf
-├── igw.tf
-├── Publicroute.tf
-├── PrivateRoute.tf
-├── nat.tf
-├── elasticip.tf
-│
-├── alb.tf
-├── targetGroup.tf
-├── listener.tf
-│
-├── launch_template.tf
-├── autoScaling.tf
-│
-├── rds.tf
-│
-├── albSG.tf
-├── appSG.tf
-├── dbSG.tf
-│
-├── cloudwatch.tf
-├── .gitignore
-└── .terraform.lock.hcl
-```
-
----
-
-## 🚀 Terraform Workflow
-
-### 1. Initialize Terraform
+Needs Terraform, the AWS CLI, and credentials that can create these resources.
 
 ```bash
+export AWS_PROFILE=<your-profile>
+export AWS_REGION=eu-west-2
+
 terraform init
-```
-
-### 2. Validate Configuration
-
-```bash
+terraform fmt
 terraform validate
+terraform plan -out=tfplan
+terraform apply tfplan
 ```
 
-### 3. Review Infrastructure Changes
+Wait 3 to 5 minutes for the instances to start, then:
 
 ```bash
-terraform plan
+curl http://$(terraform output -raw alb_dns_name)
 ```
 
-### 4. Provision Infrastructure
+Expected response: `<h1>Terraform 3-Tier Application</h1>`. A 502 or 503 in the first minutes means the instances are still installing Apache.
+
+Check target health:
 
 ```bash
-terraform apply
+TG=$(aws elbv2 describe-target-groups --names MyTF-TG --query 'TargetGroups[0].TargetGroupArn' --output text)
+aws elbv2 describe-target-health --target-group-arn $TG --query 'TargetHealthDescriptions[].TargetHealth.State'
 ```
 
-### 5. Verify the Infrastructure
+Both targets should report `healthy`.
 
-The deployed infrastructure can be verified through AWS services such as:
-
-* VPC
-* EC2
-* Application Load Balancer
-* Target Group
-* Auto Scaling
-* RDS
-* CloudWatch
-
-### 6. Destroy the Infrastructure
-
-After completing the hands-on testing:
+## Clean up
 
 ```bash
 terraform destroy
+terraform state list    # should print nothing
 ```
 
-The infrastructure was also successfully destroyed using Terraform after validation.
+**Cost:** the NAT gateway and the load balancer bill for every hour they exist, so destroy the stack after testing. Together with two `t3.micro` instances this is roughly $0.10 to $0.12 an hour in eu-west-2.
 
----
+## Results
 
-## 📚 Terraform Concepts Practiced
+I deployed it in `eu-west-2`, tested it, then destroyed it with `terraform destroy`.
 
-This project provided hands-on experience with:
+**The plan** shows 24 resources to add and the new `alb_dns_name` output.
 
-* Infrastructure as Code
-* Terraform providers
-* Terraform resources
-* Resource dependencies
-* Terraform state
-* Terraform plan and apply workflow
-* Launch Templates
-* Auto Scaling
-* AWS networking
-* Security Groups
-* Load Balancing
-* Multi-AZ architecture
-* Private and public subnets
-* Terraform resource lifecycle
-* Infrastructure destruction using Terraform
+![terraform plan: 24 to add](screenshots/01-terraform-plan.png)
 
----
+**The page** is served through the load balancer's public address.
 
-## 🎯 Key Learning Outcomes
+![Page served through the ALB](screenshots/02-browser-page.png)
 
-The main objective of this project was to understand how multiple AWS services work together to form a complete application architecture.
+**Both targets** in the target group reported `healthy`.
 
-The project provided practical experience in:
+![Target health: healthy, healthy](screenshots/03-target-health-healthy.png)
 
-**AWS Networking → Security → Load Balancing → Compute → Auto Scaling → Database → Monitoring**
+**The VPC resource map** shows two public and two private subnets across `eu-west-2a` and `eu-west-2b`, the internet gateway on the public route table and the NAT gateway on the private one.
 
-More importantly, the same infrastructure was defined and managed using **Terraform Infrastructure as Code**, demonstrating how cloud infrastructure can be provisioned consistently without manually creating every resource through the AWS Console.
+![VPC resource map](screenshots/04-vpc-resource-map.png)
 
----
+## Limits
 
-## 💻 Technology Stack
+I have documented these rather than hidden them:
 
-| Technology                | Purpose                 |
-| ------------------------- | ----------------------- |
-| Terraform                 | Infrastructure as Code  |
-| AWS VPC                   | Network isolation       |
-| AWS EC2                   | Application compute     |
-| Application Load Balancer | Traffic distribution    |
-| Auto Scaling              | Application scalability |
-| Amazon RDS                | Relational database     |
-| CloudWatch                | Monitoring              |
-| Security Groups           | Network security        |
-| Apache                    | Web server              |
+- **No database.** The original README describes an RDS tier, but the repository has no `rds.tf`. Only the database security group exists, so this deploys two tiers plus the network rules for a third.
+- **HTTP only.** The ALB security group opens port 443, but there is no HTTPS listener or certificate.
+- **One NAT gateway,** in a single AZ. If that AZ fails, the private instances lose outbound internet. A production setup would use one per AZ.
+- **The ASG uses EC2 health checks,** not load balancer health checks, so an instance whose web server has stopped is not replaced automatically.
+- **Local state.** There is no remote backend, so state lives on the machine that ran `apply`.
+- **Fixed resource names,** such as `MyTF-Lb`, so two copies cannot run in one account and region at the same time.
 
----
+## What I would do next
 
-## ⚠️ Security Note
+- Add an RDS MySQL instance and a DB subnet group in the private subnets, with the password kept out of the code.
+- Move state to S3 with locking.
+- Add a second NAT gateway and an HTTPS listener.
+- Switch the ASG to load balancer health checks.
+- Run `terraform fmt -check` and `terraform validate` in GitHub Actions.
 
-Terraform state files and sensitive configuration files are intentionally excluded from this repository.
+## Credit
 
-The following files/directories should **not** be committed:
-
-```text
-terraform.tfstate
-terraform.tfstate.backup
-.terraform/
-*.tfvars
-```
-
-No AWS credentials or sensitive secrets should be stored in the repository.
-
----
-
-## 👨‍💻 Project Objective
-
-This project was created as a hands-on learning and portfolio project to strengthen practical skills in:
-
-**AWS Cloud + Terraform + Infrastructure as Code + DevOps**
-
-The infrastructure was provisioned, tested, and successfully destroyed using Terraform.
+Original project by [Sighakolli-MohanSai](https://github.com/Sighakolli-MohanSai/aws-3-tier-terraform). Changes and deployment by Precious Awoyemi.
