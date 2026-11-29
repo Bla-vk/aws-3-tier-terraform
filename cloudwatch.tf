@@ -5,10 +5,10 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 
   evaluation_periods = 2
   metric_name        = "HTTPCode_ELB_5XX_Count"
-  namespace         = "AWS/ApplicationELB"
-  period            = 60
-  statistic         = "Sum"
-  threshold         = 5
+  namespace          = "AWS/ApplicationELB"
+  period             = 60
+  statistic          = "Sum"
+  threshold          = 5
 
   dimensions = {
     LoadBalancer = aws_lb.myalb.arn_suffix
