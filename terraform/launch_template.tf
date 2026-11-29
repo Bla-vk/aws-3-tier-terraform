@@ -19,6 +19,11 @@ resource "aws_launch_template" "mylt" {
               systemctl start httpd
               systemctl enable httpd
               echo "<h1>Terraform 3-Tier Application</h1>" > /var/www/html/index.html
+              if timeout 5 bash -c "</dev/tcp/${aws_db_instance.mydb.address}/3306"; then
+                echo "<p>Database reachable on port 3306</p>" >> /var/www/html/index.html
+              else
+                echo "<p>Database NOT reachable</p>" >> /var/www/html/index.html
+              fi
               EOF
   )
 
